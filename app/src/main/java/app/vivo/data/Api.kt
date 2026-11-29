@@ -4,13 +4,27 @@ import app.vivo.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.dnsoverhttps.DnsOverHttps
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 /** Cliente de la API oficial Helix usando el token del usuario. */
 object Api {
-    val http = OkHttpClient()
+    /** DNS del sistema y, si falla, DNS sobre HTTPS (Cloudflare) como respaldo. */
+    private val bootstrap = OkHttpClient()
+    private val doh = DnsOverHttps.Builder().client(bootstrap)
+        .url("https://cloudflare-dns.com/dns-query".toHttpUrl())
+        .bootstrapDnsHosts(InetAddress.getByName("1.1.1.1"), InetAddress.getByName("1.0.0.1"))
+        .build()
+    private val fallbackDns = object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> =
+            try { Dns.SYSTEM.lookup(hostname) } catch (e: UnknownHostException) { doh.lookup(hostname) }
+    }
+    val http = OkHttpClient.Builder().dns(fallbackDns).build()
     val json = Json { ignoreUnknownKeys = true }
 
     val configured get() = BuildConfig.API_CLIENT_ID.isNotBlank()
